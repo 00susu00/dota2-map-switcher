@@ -9,5 +9,6 @@
   { "id": "autumn",         "file": "dota_autumn.vpk",    "image": "dota_autumn.png",    "zh": "季节地图 - 秋季" },
   { "id": "immortal",       "file": "dota_coloseum.vpk",  "image": "dota_coloseum.png",  "zh": "不朽庭院" },
   { "id": "winter",         "file": "dota_winter.vpk",    "image": "dota_winter.png",    "zh": "季节地图 - 冬季" },
-  { "id": "desert",         "file": "dota_desert.vpk",    "image": "dota_desert.png",    "zh": "黄沙大漠" }
+  { "id": "desert",         "file": "dota_desert.vpk",    "image": "dota_desert.png",    "zh": "黄沙大漠" },
+  {"id": "carnival", "file": "dota_carnival.vpk", "image": "dota_carnival.png", "zh": "幽暗沼泽"}
 ]

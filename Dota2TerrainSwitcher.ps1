@@ -842,6 +842,7 @@ function Invoke-SelfTest {
             autumn        = 'dota_autumn.vpk|dota_autumn.png'
             immortal      = 'dota_coloseum.vpk|dota_coloseum.png'
             winter        = 'dota_winter.vpk|dota_winter.png'
+            'carnival' = 'dota_carnival.vpk|dota_carnival.png'
             desert        = 'dota_desert.vpk|dota_desert.png'
         }
         $catalog = Read-TerrainCatalog

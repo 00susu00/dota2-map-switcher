@@ -26,6 +26,7 @@ internal static class Dota2TerrainSwitcherLauncher
         "dota_spring.png",
         "dota_summer.png",
         "dota_ti10.png",
+        "dota_carnival.png",
         "dota_winter.png"
     };
 
