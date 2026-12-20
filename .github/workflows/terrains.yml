@@ -1,0 +1,40 @@
+name: Dota 2 terrain compatibility
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: dota-terrain-check
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Check Steam depot 373301 and apply verified renames
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/check_terrains.py
+      - name: Stage catalog and preview changes
+        run: git add -- terrain-catalog.json Dota2TerrainSwitcher.ps1 Dota2TerrainSwitcherLauncher.cs Prepare-TerrainImages.ps1 assets/terrains
+      - name: Test terrain switching and recovery
+        shell: powershell
+        run: .\Dota2TerrainSwitcher.ps1 -SelfTest
+      - name: Build Windows application
+        shell: powershell
+        run: .\Build-Dota2TerrainSwitcher.ps1
+      - name: Commit verified changes
+        run: |
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          if ($LASTEXITCODE -ne 1) { exit 1 }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync verified Dota 2 terrain file renames"
+          if ($LASTEXITCODE) { exit 1 }
+          git push origin HEAD:main
