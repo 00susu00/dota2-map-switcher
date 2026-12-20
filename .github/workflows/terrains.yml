@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['*.ps1', '*.cs', '*.json', 'assets/**', 'VERSION', 'PORTABLE-README.txt']
 
 permissions:
   contents: write
@@ -11,30 +14,63 @@ concurrency: dota-terrain-check
 
 jobs:
   check:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.repository == '00susu00/dota2-map-switcher'
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Check Steam depot 373301 and apply verified renames
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check upstream
+        continue-on-error: true
+        run: |
+          $ahead = gh api "repos/$env:GITHUB_REPOSITORY/compare/main...shuqinghai:main" --jq .ahead_by
+          if ($LASTEXITCODE) { exit 1 }
+          "Upstream commits available: $ahead. [Review and sync](https://github.com/$env:GITHUB_REPOSITORY/compare/main...shuqinghai:main?expand=1)" >> $env:GITHUB_STEP_SUMMARY
+      - name: Discover and update terrains
         run: python .github/check_terrains.py
-      - name: Stage catalog and preview changes
-        run: git add -- terrain-catalog.json Dota2TerrainSwitcher.ps1 Dota2TerrainSwitcherLauncher.cs Prepare-TerrainImages.ps1 assets/terrains
-      - name: Test terrain switching and recovery
+      - name: Stage terrain changes and select release version
+        id: version
+        run: |
+          git add -- terrain-catalog.json Dota2TerrainSwitcher.ps1 Dota2TerrainSwitcherLauncher.cs Prepare-TerrainImages.ps1 assets/terrains
+          if ($LASTEXITCODE) { exit 1 }
+          $changes = git diff --cached --name-only
+          if ($LASTEXITCODE) { exit 1 }
+          if ($changes) { "changed=true" >> $env:GITHUB_OUTPUT }
+          $base = (Get-Content VERSION -Raw).Trim()
+          "number=$base-terrain.$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_OUTPUT
+      - name: Test switching and recovery
         shell: powershell
         run: .\Dota2TerrainSwitcher.ps1 -SelfTest
-      - name: Build Windows application
+      - name: Check all terrain cards
         shell: powershell
-        run: .\Build-Dota2TerrainSwitcher.ps1
-      - name: Commit verified changes
+        run: .\Dota2TerrainSwitcher.ps1 -UiSmokeTest
+      - name: Build portable ZIP and installer
+        shell: powershell
+        env:
+          BUILD_VERSION: ${{ steps.version.outputs.number }}
+        run: .\Build-Dota2TerrainSwitcher.ps1 -Version $env:BUILD_VERSION
+      - name: Commit verified catalog changes
+        if: steps.version.outputs.changed == 'true'
         run: |
-          git diff --cached --quiet
-          if ($LASTEXITCODE -eq 0) { exit 0 }
-          if ($LASTEXITCODE -ne 1) { exit 1 }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Sync verified Dota 2 terrain file renames"
+          git commit -m "Sync verified Dota 2 terrains"
           if ($LASTEXITCODE) { exit 1 }
           git push origin HEAD:main
+      - name: Publish GitHub Release
+        if: steps.version.outputs.changed == 'true' || github.event_name != 'schedule'
+        env:
+          BUILD_VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          $sha = git rev-parse HEAD
+          $tag = "v$env:BUILD_VERSION"
+          Set-Location dist
+          $zip = "Dota2MapSwitcher-Portable-$tag.zip"
+          $exe = "Dota2MapSwitcherSetup-$tag.exe"
+          Rename-Item Dota2MapSwitcher-Portable.zip $zip
+          Rename-Item Dota2MapSwitcherSetup.exe $exe
+          Get-FileHash $zip,$exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256SUMS.txt -Encoding ascii
+          $names = (Get-Content ../terrain-catalog.json -Raw | ConvertFrom-Json).zh -join '、'
+          gh release create $tag $zip $exe SHA256SUMS.txt --target $sha --latest --title "Dota 2 地图更换器 $tag" --notes "支持地形：$names。安装版请选择 EXE，免安装版请选择 ZIP。"
