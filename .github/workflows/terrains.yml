@@ -34,6 +34,7 @@ jobs:
           import html
           import os
           import subprocess
+          from urllib.parse import urlencode
 
           def git(*args):
               return subprocess.check_output(["git", *args], text=True).rstrip("\n")
@@ -53,7 +54,16 @@ jobs:
                    f"上游新增 {count} 个提交，涉及 {len(incoming)} 个文件。双方都改过 {len(common)} 个文件。",
                    f"上游版本 {upstream[:12]}，共同基线 {base[:12]}。"]
           if count != "0":
-              lines += ["", f"[查看上游完整差异]({link})"]
+              query = urlencode({
+                  "expand": 1,
+                  "title": f"同步上游 main 至 {upstream[:12]}",
+                  "body": (f"本次检查的上游提交为 {upstream}，请核对实际 PR 的提交。\n\n"
+                           "请对照本仓库 main 审查新增功能。重复功能优先采用上游实现，"
+                           "保留本仓库独有功能，指出需要手工处理的冲突和建议验证步骤。"
+                           "重点检查地形发现、预览图、替换恢复及仅新增地形才编译发布的限制。")
+              })
+              pr = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/compare/main...shuqinghai:main?{query}"
+              lines += ["", f"[查看上游完整差异]({link}) · [创建同步 PR 并请求 Copilot 审查]({pr})"]
           if incoming:
               lines += ["", "同一文件有改动不代表功能重复或合并冲突。A 新增，M 修改，D 删除，T 类型变化。",
                         "", "| 文件 | 上游 | 本仓库 |", "|---|---|---|"]
