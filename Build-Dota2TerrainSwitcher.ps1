@@ -50,8 +50,9 @@ $iconSourcePath = Join-Path $PSScriptRoot 'assets\Dota2TerrainSwitcher.png'
 $iconPath = Join-Path $PSScriptRoot 'assets\Dota2TerrainSwitcher.ico'
 $terrainImageDirectory = Join-Path $PSScriptRoot 'assets\terrains'
 $terrainImages = @(Get-ChildItem -LiteralPath $terrainImageDirectory -Filter '*.png' -File | Sort-Object Name)
-if ($terrainImages.Count -ne 11) {
-    throw "Expected 11 terrain images, found $($terrainImages.Count)."
+$expectedImages = @((Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json).image)
+if (!$expectedImages.Count -or (Compare-Object $expectedImages $terrainImages.Name)) {
+    throw "Terrain images do not match terrain-catalog.json."
 }
 Add-Type -AssemblyName System.Drawing
 $sourceImage = [System.Drawing.Image]::FromFile($iconSourcePath)

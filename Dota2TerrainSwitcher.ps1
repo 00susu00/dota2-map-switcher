@@ -2545,7 +2545,7 @@ if ($UiSmokeTest) {
     foreach ($name in $uiNames) {
         if (-not $ui[$name]) { throw ('Missing map control: ' + $name) }
     }
-    if ($script:CardLookup.Count -ne 11) { throw "Expected 11 terrain cards, found $($script:CardLookup.Count)." }
+    if ($script:CardLookup.Count -ne $script:Catalog.Count) { throw "Expected $($script:Catalog.Count) terrain cards, found $($script:CardLookup.Count)." }
     if ($ui.NextButton.IsEnabled -or $ui.ModeSelectionPage.Visibility -ne [Windows.Visibility]::Visible) { throw 'Mode selection startup state test failed.' }
     if ($window.FindName('ModeTabs') -or $window.FindName('AutoOwnedCombo') -or $window.FindName('AutoTerrainCombo')) { throw 'Legacy tab/combo mode controls are still present.' }
     if ($window.FindName('SwapButton') -or $window.FindName('RestoreButton') -or $window.FindName('PathBox')) { throw 'Legacy controls are still visible.' }
@@ -2559,7 +2559,7 @@ if ($UiSmokeTest) {
     }
     $ui.CopyStatusCloseButton.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent)))
     if ($ui.CopyStatusBorder.Visibility -ne [Windows.Visibility]::Collapsed) { throw 'Reminder close button test failed.' }
-    Write-Output ('UI SMOKE TEST PASSED: two-step mode page; image cards=11; title=' + $window.Title)
+    Write-Output ('UI SMOKE TEST PASSED: two-step mode page; image cards=' + $script:CardLookup.Count + '; title=' + $window.Title)
     $window.Close()
     return
 }
