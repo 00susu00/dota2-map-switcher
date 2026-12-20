@@ -3,9 +3,11 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['*.ps1', '*.cs', '*.json', 'assets/**', 'VERSION', 'PORTABLE-README.txt']
+    inputs:
+      upstream_only:
+        description: '仅检查上游差异（不检查地形）'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -13,8 +15,59 @@ permissions:
 concurrency: dota-terrain-check
 
 jobs:
-  check:
+  upstream:
+    name: 上游差异检查
     if: github.ref == 'refs/heads/main' && github.repository == '00susu00/dota2-map-switcher'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare both branches with their common ancestor
+        run: |
+          git fetch --no-tags https://github.com/shuqinghai/dota2-map-switcher.git refs/heads/main
+          python3 - <<'PY'
+          import html
+          import os
+          import subprocess
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).rstrip("\n")
+
+          upstream = git("rev-parse", "FETCH_HEAD")
+          base = git("merge-base", "HEAD", upstream)
+
+          def changes(ref):
+              fields = git("diff", "--no-renames", "--name-status", "-z", base, ref).split("\0")
+              return dict(zip(fields[1::2], fields[::2]))
+
+          incoming, local = changes(upstream), changes("HEAD")
+          count = git("rev-list", "--count", "HEAD.." + upstream)
+          common = incoming.keys() & local.keys()
+          link = "https://github.com/shuqinghai/dota2-map-switcher/compare/" + base + "..." + upstream
+          lines = ["## 上游差异检查", "",
+                   f"上游新增 {count} 个提交，涉及 {len(incoming)} 个文件。双方都改过 {len(common)} 个文件。",
+                   f"上游版本 {upstream[:12]}，共同基线 {base[:12]}。"]
+          if count != "0":
+              lines += ["", f"[查看上游完整差异]({link})"]
+          if incoming:
+              lines += ["", "同一文件有改动不代表功能重复或合并冲突。A 新增，M 修改，D 删除，T 类型变化。",
+                        "", "| 文件 | 上游 | 本仓库 |", "|---|---|---|"]
+              for path in sorted(incoming, key=lambda p: (p not in common, p)):
+                  label = html.escape(path).replace("|", "&#124;").replace("\n", "&#10;")
+                  lines.append(f"| <code>{label}</code> | {incoming[path]} | {local.get(path, '—')} |")
+          report = "\n".join(lines)
+          print(lines[2])
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(report, file=summary)
+          PY
+
+  check:
+    if: (!inputs.upstream_only) && github.ref == 'refs/heads/main' && github.repository == '00susu00/dota2-map-switcher'
     runs-on: windows-latest
     timeout-minutes: 15
     env:
@@ -22,12 +75,6 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Check upstream
-        continue-on-error: true
-        run: |
-          $ahead = gh api "repos/$env:GITHUB_REPOSITORY/compare/main...shuqinghai:main" --jq .ahead_by
-          if ($LASTEXITCODE) { exit 1 }
-          "Upstream commits available: $ahead. [Review and sync](https://github.com/$env:GITHUB_REPOSITORY/compare/main...shuqinghai:main?expand=1)" >> $env:GITHUB_STEP_SUMMARY
       - name: Discover and update terrains
         run: python .github/check_terrains.py
       - name: Stage terrain changes and select release version
@@ -38,15 +85,26 @@ jobs:
           $changes = git diff --cached --name-only
           if ($LASTEXITCODE) { exit 1 }
           if ($changes) { "changed=true" >> $env:GITHUB_OUTPUT }
+          $before = git show HEAD:terrain-catalog.json | Out-String | ConvertFrom-Json
+          if ($LASTEXITCODE -or !$before) { throw "Cannot read original catalog" }
+          $after = Get-Content terrain-catalog.json -Raw | ConvertFrom-Json
+          $added = @($after | Where-Object { $_.id -notin $before.id -and $_.file -notin $before.file })
+          Write-Host "New terrains: $($added.Count)"
+          if ($added.Count -eq 0) { exit 0 }
+          if (!$changes -or $after.Count -le $before.Count) { throw "Unexpected catalog changes" }
+          "added=true" >> $env:GITHUB_OUTPUT
           $base = (Get-Content VERSION -Raw).Trim()
           "number=$base-terrain.$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_OUTPUT
       - name: Test switching and recovery
+        if: steps.version.outputs.changed == 'true'
         shell: powershell
         run: .\Dota2TerrainSwitcher.ps1 -SelfTest
       - name: Check all terrain cards
+        if: steps.version.outputs.changed == 'true'
         shell: powershell
         run: .\Dota2TerrainSwitcher.ps1 -UiSmokeTest
       - name: Build portable ZIP and installer
+        if: steps.version.outputs.added == 'true'
         shell: powershell
         env:
           BUILD_VERSION: ${{ steps.version.outputs.number }}
@@ -60,7 +118,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           git push origin HEAD:main
       - name: Publish GitHub Release
-        if: steps.version.outputs.changed == 'true' || github.event_name != 'schedule'
+        if: steps.version.outputs.added == 'true'
         env:
           BUILD_VERSION: ${{ steps.version.outputs.number }}
         run: |
